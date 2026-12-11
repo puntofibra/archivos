@@ -192,6 +192,13 @@ header .sp{flex:1}
 @keyframes sale{to{opacity:0;transform:translateX(40px) scale(.95)}}
 .it .tipo{width:46px;height:46px;border-radius:14px;flex:none;display:grid;place-items:center;font-size:11px;font-weight:800;letter-spacing:.03em;color:#07101f}
 .it .tipo svg{width:22px;height:22px}
+.it .tipo.foto{width:56px;height:56px;background:#0b1222;border:1px solid var(--line2);overflow:hidden;padding:0}
+.it .tipo.foto img{width:100%;height:100%;object-fit:cover;display:block}
+.it .nume{flex:none;min-width:30px;height:30px;padding:0 6px;border-radius:10px;display:grid;place-items:center;font-family:"JetBrains Mono",monospace;font-weight:700;font-size:15px;color:#07101f;background:var(--grad);box-shadow:0 6px 18px -8px rgba(37,99,235,.9)}
+.it.bajado .nume{background:linear-gradient(140deg,#34d399,#10b981)}
+.it .meta .hecho{color:var(--ok);font-weight:600}
+.it.bajado .ib[data-acc="bajar"]{border-color:rgba(52,211,153,.5);color:var(--ok)}
+@media (max-width:520px){.it{gap:10px;padding:12px}.it .tipo.foto{width:50px;height:50px}.it .nume{min-width:26px;height:26px;font-size:13.5px}}
 .it .cuerpo{flex:1;min-width:0}
 .it .nom{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
 .it .txt{white-space:pre-wrap;word-break:break-word;font-size:14.5px;line-height:1.45;max-height:7.2em;overflow:hidden}
@@ -590,7 +597,7 @@ function abrirSala(r){
 }
 function salir(borrar){
   clearTimeout(timer);
-  if (borrar && sala) { ls.del('arch_tok_' + sala); ls.del('arch_sala'); }
+  if (borrar && sala) { ls.del('arch_tok_' + sala); ls.del('arch_sala'); ls.del('arch_baj_' + sala); }
   sala = null; TOKEN = '';
   history.replaceState(null, '', APP_URL);
   pintarInicio(); vista('inicio');
@@ -711,8 +718,12 @@ function pintarItems(lista){
       bts += `<button class="ib" data-acc="bajar" title="Descargar">${IB.bajar}</button>`;
     }
     bts += `<button class="ib del" data-acc="borrar" title="Borrar">${IB.borrar}</button>`;
-    el.innerHTML = `<div class="tipo" style="background:${COLORES[k]}">${svg(ICONOS[k])}</div>
-      <div class="cuerpo">${cuerpo}<div class="meta">${it.tipo==='archivo'?`<span>${tam(it.tamano)}</span>·`:''}<span>${hora(it.fecha)}</span>·<span>${quien(it.origen)}</span></div></div>
+    const yaBajado = it.tipo==='archivo' && bajados().has(it.id);
+    if (yaBajado) el.classList.add('bajado');
+    const numero = it.num ? `<div class="nume" title="Nº ${it.num}">${it.num}</div>` : '';
+    const icono = /^data:image\//.test(it.mini||'') ? `<div class="tipo foto"><img src="${esc(it.mini)}" alt="" loading="lazy"></div>` : `<div class="tipo" style="background:${COLORES[k]}">${svg(ICONOS[k])}</div>`;
+    el.innerHTML = `${numero}${icono}
+      <div class="cuerpo">${cuerpo}<div class="meta">${it.tipo==='archivo'?`<span>${tam(it.tamano)}</span>·`:''}<span>${hora(it.fecha)}</span>·<span>${quien(it.origen)}</span>${yaBajado?'<span class="hecho">✓ Descargado</span>':''}</div></div>
       <div class="bts">${bts}</div>`;
     feed.prepend(el);
   });
@@ -720,7 +731,7 @@ function pintarItems(lista){
   lista.forEach(it => { const n = feed.querySelector(`.it[data-id="${it.id}"]`); if (n) feed.appendChild(n) });
   if (!primeraCarga && nuevosAjenos.length) {
     vibra([40,40,40]);
-    toast(nuevosAjenos.length===1 ? `Nuevo: ${nuevosAjenos[0].tipo==='texto'?'texto recibido':nuevosAjenos[0].nombre}` : `${nuevosAjenos.length} elementos nuevos`, 'ok');
+    toast(nuevosAjenos.length===1 ? `Nuevo${nuevosAjenos[0].num?' nº '+nuevosAjenos[0].num:''}: ${nuevosAjenos[0].tipo==='texto'?'texto recibido':nuevosAjenos[0].nombre}` : `${nuevosAjenos.length} elementos nuevos`, 'ok');
     const pri = feed.querySelector('.it'); if (pri) explotaEn(pri, 30);
   }
   conocidos = ids; primeraCarga = false;
@@ -739,11 +750,20 @@ $('#feed').addEventListener('click', async e => {
   if (acc==='bajar') {
     if (b.classList.contains('cargando')) return;
     b.classList.add('cargando'); b.innerHTML = IB.carga;
-    try { const r = await api({ a:'bajar', codigo:sala, id:it.id }); await guardar(r); explotaEn(b, 26); }
+    try { const r = await api({ a:'bajar', codigo:sala, id:it.id }); if (await guardar(r)) { marcarBajado(it.id); ponerBajado(el); } explotaEn(b, 26); }
     catch(err){ toast(err.message,'bad') }
     b.classList.remove('cargando'); b.innerHTML = IB.bajar;
   }
 });
+/* ===== Recordar qué se ha descargado en este dispositivo ===== */
+function bajados(){ try { return new Set(JSON.parse(ls.get('arch_baj_' + sala) || '[]')) } catch(e){ return new Set() } }
+function marcarBajado(id){ const s = bajados(); s.add(id); ls.set('arch_baj_' + sala, JSON.stringify([...s].slice(-400))) }
+function ponerBajado(el){
+  el.classList.add('bajado');
+  const m = el.querySelector('.meta');
+  if (m && !m.querySelector('.hecho')) m.insertAdjacentHTML('beforeend', '<span class="hecho">✓ Descargado</span>');
+}
+
 function b64aBlob(b64, mime){
   const bin = atob(b64), n = bin.length, u = new Uint8Array(n);
   for (let i=0;i<n;i++) u[i] = bin.charCodeAt(i);
@@ -818,13 +838,14 @@ async function guardar(r){
   const blob = b64aBlob(r.b64, r.mime);
   if (ES_IOS && navigator.canShare) {
     const f = new File([blob], r.nombre, { type: blob.type });
-    if (navigator.canShare({ files:[f] })) { try { await navigator.share({ files:[f] }); return; } catch(e){ if (e.name==='AbortError') return; } }
+    if (navigator.canShare({ files:[f] })) { try { await navigator.share({ files:[f] }); return true; } catch(e){ if (e.name==='AbortError') return false; } }
   }
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a'); a.href = url; a.download = r.nombre;
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(()=>URL.revokeObjectURL(url), 30000);
   toast('Descargado ✅','ok');
+  return true;
 }
 
 /* ================= Enviar ================= */
@@ -842,6 +863,41 @@ document.addEventListener('paste', e => {
 function leerB64(file){
   return new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1] || ''); r.onerror = ko; r.readAsDataURL(file) });
 }
+/* ===== Miniatura de baja calidad (fotos y vídeos) para distinguirlos en la lista ===== */
+const MINI_PX = 96;
+function miniatura(f){
+  return new Promise(ok => {
+    const t = f.type || '';
+    if (!/^(image|video)\//.test(t)) return ok('');
+    const url = URL.createObjectURL(f);
+    const fin = v => { clearTimeout(tope); URL.revokeObjectURL(url); ok(v) };
+    const tope = setTimeout(() => fin(''), 6000);
+    const dibuja = (src, w, h) => {
+      try {
+        if (!w || !h) return fin('');
+        const k = Math.min(1, MINI_PX / Math.max(w, h)), c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+        c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+        const d = c.toDataURL('image/jpeg', 0.5);
+        fin(d.length < 40000 ? d : '');
+      } catch(e){ fin('') }
+    };
+    if (t.startsWith('image/')) {
+      const im = new Image();
+      im.onload = () => dibuja(im, im.naturalWidth, im.naturalHeight);
+      im.onerror = () => fin('');
+      im.src = url;
+    } else {
+      const v = document.createElement('video');
+      v.muted = true; v.playsInline = true; v.preload = 'auto';
+      v.onloadeddata = () => { try { v.currentTime = Math.min(1, (v.duration || 3) / 3) } catch(e){ dibuja(v, v.videoWidth, v.videoHeight) } };
+      v.onseeked = () => dibuja(v, v.videoWidth, v.videoHeight);
+      v.onerror = () => fin('');
+      v.src = url;
+    }
+  });
+}
+
 async function enviarArchivos(files){
   for (const f of files) {
     const fila = document.createElement('div'); fila.className = 'sub';
@@ -852,8 +908,8 @@ async function enviarArchivos(files){
     let p = 0; const seg = Math.max(2, f.size/400000);
     const iv = setInterval(()=>{ p += (92-p) * (0.6/seg); barra.style.width = p+'%' }, 300);
     try {
-      const b64 = await leerB64(f);
-      await api({ a:'subir', codigo:sala, nombre:f.name, mime:f.type || 'application/octet-stream', b64, origen:ORIGEN });
+      const [b64, mini] = await Promise.all([leerB64(f), miniatura(f).catch(() => '')]);
+      await api({ a:'subir', codigo:sala, nombre:f.name, mime:f.type || 'application/octet-stream', b64, mini, origen:ORIGEN });
       clearInterval(iv); barra.style.width='100%';
       explotaEn(fila, 30); vibra(25);
       setTimeout(()=>{ fila.style.transition='.3s'; fila.style.opacity=0; setTimeout(()=>fila.remove(), 300) }, 700);
